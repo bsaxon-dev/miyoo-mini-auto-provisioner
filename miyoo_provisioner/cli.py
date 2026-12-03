@@ -14,7 +14,8 @@ from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn
 from rich.prompt import Confirm, IntPrompt, Prompt
 from rich.table import Table
 
-from . import __version__, backup as backup_mod, catalog, detect, github, ports as ports_mod, roms
+from . import __version__, backup as backup_mod, catalog, detect, ports as ports_mod, roms
+from .engine import DEFAULT_BACKUP_DIR, install_ports, run_profile
 from .adapters import BACKUP_CATEGORIES, PLATFORM_CODES, OSAdapter, OSMode, get_adapter
 from .fsops import Executor, human
 from .profile import BackupProfile, PlatformSpec, Profile, RomSource, load_profile, save_profile
@@ -24,7 +25,6 @@ app = typer.Typer(help="Back up, configure and provision Miyoo Mini SD cards (On
 ports_app = typer.Typer(help="Browse and install homebrew ports from MiyooMini-Ports.", no_args_is_help=True)
 app.add_typer(ports_app, name="ports")
 
-DEFAULT_BACKUP_DIR = Path("backups")
 
 
 @dataclass
@@ -162,6 +162,18 @@ def _dry(ctx: typer.Context, local: bool) -> State:
     if local:
         st.dry_run = True
     return st
+
+
+# ---------------------------------------------------------------- gui
+@app.command()
+def gui() -> None:
+    """Open the step-by-step graphical wizard."""
+    try:
+        from .gui import main as gui_main
+    except ImportError as e:  # tkinter missing (e.g. Linux without python3-tk)
+        console.print(f"[red]The GUI needs tkinter ({e}). On Debian/Ubuntu: sudo apt install python3-tk[/]")
+        raise typer.Exit(1)
+    gui_main()
 
 
 # ---------------------------------------------------------------- init
@@ -396,40 +408,6 @@ def pick_ports(plist: list[catalog.Port], mode: OSMode) -> list[catalog.Port]:
             view = catalog.search(plist, ans) or plist
 
 
-def install_ports(st: State, ex: Executor, selected: list[catalog.Port], game_data: dict, byod_provided: set[str]) -> tuple[dict, list[str]]:
-    results: dict[str, ports_mod.InstallResult] = {}
-    failures: list[str] = []
-    with httpx.Client(timeout=30, follow_redirects=True) as client:
-        for p in selected:
-            console.print(f"\n[bold]{p.name}[/]  ({p.upstream})")
-            if p.status == "source-only":
-                failures.append(f"{p.name}: source-only, no binary release")
-                continue
-            try:
-                asset = github.resolve_asset(p, ex.adapter.mode, client)
-                console.print(f"  asset: {asset.name} ({human(asset.size)}) from {asset.tag}")
-                with Progress(TextColumn("  downloading"), BarColumn(), DownloadColumn(), console=console, transient=True) as prog:
-                    t = prog.add_task("dl", total=asset.size or None)
-                    arc = github.download(asset, st.cache_dir, client, lambda d, tot: prog.update(t, completed=d, total=tot or None))
-                res = ports_mod.install_archive(arc, p, ex)
-            except (github.ReleaseError, httpx.HTTPError, catalog.CatalogError, OSError) as e:
-                failures.append(f"{p.name}: {e}")
-                console.print(f"  [red]{e}[/]")
-                continue
-            results[p.name] = res
-            gd = game_data.get(p.name)
-            if gd:
-                try:
-                    n = ports_mod.copy_game_data(gd.source, gd.dest or res.install_dirs[0], ex)
-                    byod_provided.add(p.name)
-                    res.notes.append(f"{n} game-data files copied from {gd.source}")
-                except FileNotFoundError as e:
-                    failures.append(f"{p.name}: {e}")
-            for n in res.notes:
-                console.print(f"  [yellow]note:[/] {n}")
-    return results, failures
-
-
 @ports_app.command("install")
 def ports_install(
     ctx: typer.Context,
@@ -461,7 +439,7 @@ def ports_install(
     ex = make_executor(st, adapter, root)
     gd = prof.game_data_sources if prof else {}
     provided: set[str] = set()
-    results, failures = install_ports(st, ex, selected, gd, provided)
+    results, failures = install_ports(ex, selected, gd, provided, st.cache_dir, console)
     summary(ex, st, ["\n[bold]Game data checklist[/]", *ports_mod.checklist(selected, results, provided)] + [f"[red]FAILED: {f}[/]" for f in failures])
     if failures:
         raise typer.Exit(1)
@@ -513,39 +491,18 @@ def apply(
     st = _dry(ctx, dry)
     prof = load_prof(profile)
     adapter, root = setup(st, os_mode, target, prof, "Apply profile")
-    notes: list[str] = []
-
-    if do_backup:
-        bp = prof.backup
-        try:
-            backup_mod.create_backup(root, adapter, backup_mod.BackupSpec(bp.categories, bp.platforms, bp.emus), bp.dest or DEFAULT_BACKUP_DIR, bp.format, st.dry_run, console)
-        except backup_mod.BackupError as e:
-            console.print(f"[red]Backup failed, aborting before any change: {e}[/]")
-            raise typer.Exit(1)
-
-    ex = make_executor(st, adapter, root)
-    codes = [p.code for p in prof.platforms]
-    if codes:
-        console.print("\n[bold]Platforms[/]")
-        notes += [f"[yellow]{m}[/]" for m in roms.provision_platforms(codes, ex, {p.code: p.core for p in prof.platforms if p.core})]
-
-    sources = [(rs.path, rs.aliases) for rs in prof.rom_sources] + [(p, {}) for p in (rom_source or [])]
-    if sources:
-        console.print("\n[bold]ROM migration[/]")
-        rep = roms.migrate(sources, ex, prof.collision, prof.checksum_algo, set(codes) or None)
-        notes.append(f"ROMs: {rep.copied} copied, {rep.skipped} skipped, {rep.unsupported} unsupported on {adapter.label}")
-
-    if prof.ports:
-        console.print("\n[bold]Ports[/]")
-        selected, missing = catalog.find_by_names(_catalog(st, offline), prof.ports)
-        notes += [f"[red]Unknown/ambiguous port: {m}[/]" for m in missing]
-        provided: set[str] = set()
-        results, failures = install_ports(st, ex, selected, prof.game_data_sources, provided)
-        notes += [f"[red]FAILED: {f}[/]" for f in failures]
-        cl = ports_mod.checklist(selected, results, provided)
-        if cl:
-            notes += ["", "[bold]Game data checklist[/]", *cl]
-    summary(ex, st, notes)
+    try:
+        rep = run_profile(
+            prof, adapter, root, dry_run=st.dry_run, cache_dir=st.cache_dir, console=console,
+            do_backup=do_backup, offline=offline, extra_rom_sources=list(rom_source or []),
+        )
+    except backup_mod.BackupError as e:
+        console.print(f"[red]Backup failed, aborting before any change: {e}[/]")
+        raise typer.Exit(1)
+    except catalog.CatalogError as e:
+        console.print(f"[red]{e}[/]")
+        raise typer.Exit(1)
+    summary(rep.executor, st, rep.notes)
 
 
 if __name__ == "__main__":

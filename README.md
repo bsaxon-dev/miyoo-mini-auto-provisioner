@@ -6,10 +6,25 @@ automated install of homebrew ports from [Producdevity/MiyooMini-Ports](https://
 Stack: Python 3.12 (Typer + Rich, httpx, pydantic, PyYAML, zstandard), packaged with PyInstaller into
 single-file Windows / Linux executables.
 
+## Graphical wizard
+
+Prefer clicking to typing? Double-click `miyoo-provisioner-gui.exe` (or run `miyoo-provisioner gui`). A step-by-step wizard asks:
+
+1. Firmware (OnionOS or Stock OS) and which SD card (auto-detected, with a warning if the card looks like the other firmware)
+2. What to do: back up, restore, set up platforms, copy ROMs, install ports (only the steps you pick are shown)
+3. Per-task options (backup contents/format/location, platforms, ROM folders + collision rule, a searchable port list with a
+   per-port "my game files" folder)
+4. **Review** - a plain-English plan, a dry-run preview (nothing written), and *Save as profile* for repeatable CLI runs
+5. **Apply** - confirmation prompt, live log, Cancel, and a post-run summary with the game-data checklist
+
+It uses the same engine as the CLI. Linux needs Tk (`sudo apt install python3-tk`) to run the GUI from source or build it.
+
 ## Commands
+
 
 | Command | Purpose |
 |---|---|
+| `gui` | Open the graphical wizard |
 | `init` | Write a starter `provision-profile.yaml` (asks Stock vs OnionOS) |
 | `scan` | Detect SD cards and report the layout they resemble |
 | `backup` | Timestamped snapshot (dir / zip / tar.zst), selective categories |
@@ -51,6 +66,8 @@ See `provision-profile.example.yaml` for the full schema.
 * **Dry-run and downloads:** `--dry-run` never writes to the SD card, but `ports install` / `apply` still download release archives into the
   local staging cache (`~/.miyoo-provisioner/cache`) so the preview can list exact files and sizes.
 * **Ports without a zip/tar.gz release** (e.g. releases that ship only an `.ipk`) cannot be installed automatically and are reported as failures.
+* **GUI:** backs up whole categories only (per-platform / per-emulator backup is CLI/profile only); the wizard is exercised by
+  automated tests and screenshots on Windows only, and the Linux GUI build is untested.
 * **Interactive backup:** with no `--categories`/`--profile` on a terminal you get a numbered category checklist (and optional per-folder
   picking for `roms` / `emus`); non-interactive runs default to `saves`.
 * The Stock OS and OnionOS folder layouts are encoded from the spec and public knowledge, not verified against a physical card. Check

@@ -21,9 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, artifact: miyoo-provisioner-windows-x86_64.exe, bin: dist/miyoo-provisioner.exe }
-          - { os: ubuntu-latest, artifact: miyoo-provisioner-linux-x86_64, bin: dist/miyoo-provisioner }
-          - { os: ubuntu-24.04-arm, artifact: miyoo-provisioner-linux-arm64, bin: dist/miyoo-provisioner }
+          - { os: windows-latest, artifact: miyoo-provisioner-windows-x86_64.exe, gui_artifact: miyoo-provisioner-gui-windows-x86_64.exe, bin: dist/miyoo-provisioner.exe, gui: dist/miyoo-provisioner-gui.exe }
+          - { os: ubuntu-latest, artifact: miyoo-provisioner-linux-x86_64, gui_artifact: miyoo-provisioner-gui-linux-x86_64, bin: dist/miyoo-provisioner, gui: dist/miyoo-provisioner-gui }
+          - { os: ubuntu-24.04-arm, artifact: miyoo-provisioner-linux-arm64, gui_artifact: miyoo-provisioner-gui-linux-arm64, bin: dist/miyoo-provisioner, gui: dist/miyoo-provisioner-gui }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -34,16 +34,22 @@ jobs:
         run: ./build_windows.ps1
       - name: Build (Linux)
         if: runner.os == 'Linux'
-        run: bash build_linux.sh
+        run: |
+          sudo apt-get update && sudo apt-get install -y python3-tk || true
+          bash build_linux.sh
       - name: Smoke test
         shell: bash
         run: ${{ matrix.bin }} --version
-      - run: mv "${{ matrix.bin }}" "dist/${{ matrix.artifact }}"
+      - run: |
+          mv "${{ matrix.bin }}" "dist/${{ matrix.artifact }}"
+          mv "${{ matrix.gui }}" "dist/${{ matrix.gui_artifact }}"
         shell: bash
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: dist/${{ matrix.artifact }}
+          path: |
+            dist/${{ matrix.artifact }}
+            dist/${{ matrix.gui_artifact }}
 
   publish:
     needs: build
