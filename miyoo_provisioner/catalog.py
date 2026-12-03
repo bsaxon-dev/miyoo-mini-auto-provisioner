@@ -47,6 +47,10 @@ class Port(BaseModel):
             raise CatalogError(f"{self.name}: upstream is not a GitHub URL: {self.upstream}")
         return m.group(1), m.group(2).removesuffix(".git")
 
+    @property
+    def install_hint(self) -> str:
+        return "Manual install only (source only, no binary release)" if self.status == "source-only" else ""
+
     def os_note(self, mode: OSMode) -> str:
         """Heuristic compatibility note derived from the catalog notes."""
         n = self.notes.lower()

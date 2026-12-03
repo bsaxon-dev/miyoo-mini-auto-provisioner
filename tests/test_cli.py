@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from typer.testing import CliRunner
 
 from miyoo_provisioner.cli import app
@@ -118,3 +120,18 @@ def test_roms_command(onion_sd, tmp_path):
     assert (onion_sd / "Roms/SFC/z.sfc").exists()
     r = runner.invoke(app, ["roms", "--rom-source", str(tmp_path / "s"), "--os", "onionos", "--target", str(onion_sd), "--collision", "bogus"])
     assert r.exit_code == 2
+
+
+def test_cli_auto_backup_and_opt_out(onion_sd, tmp_path):
+    src = tmp_path / "s" / "GBA"
+    src.mkdir(parents=True)
+    (src / "g.gba").write_bytes(b"1")
+    base = ["roms", "--rom-source", str(tmp_path / "s"), "--os", "onionos", "--target", str(onion_sd)]
+    r = runner.invoke(app, ["--no-auto-backup", *base])
+    assert r.exit_code == 0, r.output
+    assert not Path("backups").exists()
+    r = runner.invoke(app, ["--dry-run", *base])
+    assert "Safety backup of Saves/" in r.output and not Path("backups").exists()
+    r = runner.invoke(app, base)
+    assert r.exit_code == 0, r.output
+    assert len(list(Path("backups").iterdir())) == 1

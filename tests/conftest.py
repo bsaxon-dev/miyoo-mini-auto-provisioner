@@ -17,11 +17,21 @@ def _mk(root: Path, files: dict[str, bytes]) -> Path:
     return root
 
 
+@pytest.fixture(autouse=True)
+def _cwd_tmp(tmp_path, monkeypatch):
+    """Default backup dir is ./backups; keep test runs from littering the repo."""
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+
+
 @pytest.fixture
 def onion_sd(tmp_path):
     return _mk(tmp_path / "onion", {
         ".tmp_update/onion.sh": b"boot\n",
-        "Onion/version.txt": b"4.3",
+        "miyoo/app/MainUI": b"stock-ui",
+        "System Volume Information/x": b"x",
+        "Saves/CurrentProfile/config/cfg.json": b"{}",
         "Emu/GBA/config.json": b"{}",
         "Emu/FC/config.json": b"{}",
         "Roms/GBA/a.gba": b"A" * 100,

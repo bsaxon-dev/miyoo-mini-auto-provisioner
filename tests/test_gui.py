@@ -147,3 +147,58 @@ def test_wizard_walkthrough(app, onion_sd, tmp_path, monkeypatch):
     assert (onion_sd / "Roms/SFC").is_dir() and list((tmp_path / "bk").iterdir())
     app.back()
     assert type(app.pages[app.idx]).__name__ == "ReviewPage"
+
+
+# ---- automatic Saves/ safety backup -----------------------------------------------
+def _plan(onion_sd, tmp_path, **kw):
+    s = WizardState(os_mode=OSMode.onionos, target=onion_sd, do_backup=False, do_platforms=True, **kw)
+    s.platforms, s.backup_dest, s.backup_format = ["GBA"], tmp_path / "bk", "zip"
+    return s
+
+
+def test_auto_backup_runs_before_writes(onion_sd, tmp_path):
+    s = _plan(onion_sd, tmp_path)
+    rep = execute_plan(s, False, quiet())
+    assert rep.auto_snapshot and rep.auto_snapshot.exists()
+    assert backup.read_manifest(rep.auto_snapshot)["categories"] == ["saves"]
+    assert "Safety backup of Saves/" in "\n".join(s.describe())
+
+
+def test_auto_backup_dry_run_off_and_blank_card(onion_sd, tmp_path):
+    s = _plan(onion_sd, tmp_path)
+    assert execute_plan(s, True, quiet()).auto_snapshot is None and not (tmp_path / "bk").exists()
+    s.auto_backup = False
+    assert execute_plan(s, False, quiet()).auto_snapshot is None and not (tmp_path / "bk").exists()
+    assert "Safety backup" not in "\n".join(s.describe())
+    blank = tmp_path / "blank"
+    blank.mkdir()
+    s2 = _plan(blank, tmp_path)
+    assert execute_plan(s2, False, quiet()).auto_snapshot is None  # nothing to back up: no failure
+    assert (blank / "Roms/GBA").is_dir()
+
+
+def test_no_duplicate_auto_backup_when_user_backs_up_saves(onion_sd, tmp_path):
+    s = _plan(onion_sd, tmp_path, )
+    s.do_backup, s.backup_categories = True, ["saves"]
+    rep = execute_plan(s, False, quiet())
+    assert rep.snapshot and rep.auto_snapshot is None
+    assert len(list((tmp_path / "bk").iterdir())) == 1
+
+
+# ---- manual-install labelling ------------------------------------------------------
+def test_manual_install_is_reported_not_failed(onion_sd, tmp_path, monkeypatch):
+    from miyoo_provisioner import engine
+
+    def boom(p, m, c):
+        raise engine.github.NoArchiveError("o/r: no .zip/.tar.gz release asset found")
+
+    monkeypatch.setattr(engine.github, "resolve_asset", boom)
+    ipk = catalog.Port(name="IpkOnly", upstream="https://github.com/a/ipk")
+    src = catalog.Port(name="SrcOnly", upstream="https://github.com/a/src", status="source-only")
+    s = WizardState(os_mode=OSMode.onionos, target=onion_sd, do_backup=False, do_ports=True, auto_backup=False)
+    s.catalog, s.ports = [ipk, src], ["IpkOnly", "SrcOnly"]
+    rep = execute_plan(s, False, quiet())
+    assert not rep.failures and len(rep.manual) == 2
+    assert all("Install manually: https://github.com/a/" in m for m in rep.manual)
+    assert any("MANUAL INSTALL" in n for n in rep.notes)
+    assert "Manual install only" in src.install_hint and ipk.install_hint == ""

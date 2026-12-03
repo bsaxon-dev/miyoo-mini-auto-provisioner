@@ -11,7 +11,7 @@ def test_adapter_paths_differ_by_os():
     assert ONIONOS.ports_dir == "Roms/PORTS"
     assert STOCK.ports_dir == "App"
     assert ONIONOS.rom_dir("gba") == "Roms/GBA"
-    assert ONIONOS.backup_map["configs"] == ("Onion", "RetroArch/.retroarch")
+    assert ONIONOS.backup_map["configs"] == ("RetroArch/.retroarch", "Saves/CurrentProfile/config")
     assert STOCK.backup_map["configs"] == ("RetroArch/.retroarch",)
 
 
@@ -208,3 +208,32 @@ def test_profile_rejects_bad_category(tmp_path):
 def test_core_request_is_reported_not_silent(onion_sd, make_ex):
     msgs = roms.provision_platforms(["GBA"], make_ex(onion_sd, ONIONOS), {"GBA": "mgba"})
     assert any("NOT applied" in m for m in msgs)
+
+
+# ---- findings from a real OnionOS card ------------------------------------------
+def test_onion_miyoo_and_volume_info_protected(onion_sd, make_ex):
+    ex = make_ex(onion_sd, ONIONOS)
+    for rel in ("miyoo/app/MainUI", "System Volume Information/y", "miyoo/lib/new.so"):
+        with pytest.raises(ProtectedPathError):
+            ex.write_bytes(onion_sd / rel, b"x")
+    assert (onion_sd / "miyoo/app/MainUI").read_bytes() == b"stock-ui"
+
+
+def test_onion_card_without_onion_dir_is_recognised(onion_sd):
+    assert not (onion_sd / "Onion").exists()
+    assert detect.analyze(onion_sd).guess == "onionos"
+    assert detect.validate(onion_sd, ONIONOS) == []
+
+
+def test_configs_backup_uses_real_dirs_and_does_not_duplicate(onion_sd, quiet, tmp_path):
+    import zipfile
+    snap = backup.create_backup(onion_sd, ONIONOS, backup.BackupSpec(["saves", "configs"]), tmp_path / "bk", "zip", console=quiet)
+    names = zipfile.ZipFile(snap).namelist()
+    assert len(names) == len(set(names))
+    assert "data/Saves/CurrentProfile/config/cfg.json" in names
+    assert "data/RetroArch/.retroarch/retroarch.cfg" in names
+    assert not any("miyoo" in n for n in names)
+
+
+def test_plan_paths_drops_nested(onion_sd):
+    assert backup.plan_paths(onion_sd, ONIONOS, backup.BackupSpec(["saves", "configs"])) == ["Saves", "RetroArch/.retroarch"]

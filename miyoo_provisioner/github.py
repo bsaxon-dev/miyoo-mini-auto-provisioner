@@ -21,6 +21,10 @@ class ReleaseError(Exception):
     pass
 
 
+class NoArchiveError(ReleaseError):
+    """The repo has no .zip/.tar.gz release asset (e.g. .ipk-only, .7z-only or source-only)."""
+
+
 @dataclass
 class ReleaseAsset:
     owner: str
@@ -88,7 +92,7 @@ def resolve_asset(port: Port, mode: OSMode, client: httpx.Client) -> ReleaseAsse
         best = pick_asset(assets, mode)
         if best:
             return best
-    raise ReleaseError(f"{owner}/{repo}: no installable release archive found (status: {port.status})")
+    raise NoArchiveError(f"{owner}/{repo}: no .zip/.tar.gz release asset found (status: {port.status})")
 
 
 def download(

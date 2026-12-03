@@ -55,6 +55,7 @@ class WizardState:
     do_platforms: bool = False
     do_roms: bool = False
     do_ports: bool = False
+    auto_backup: bool = True  # safety backup of Saves/ before any write
     # backup
     backup_categories: list[str] = field(default_factory=lambda: ["saves"])
     backup_format: str = "zip"
@@ -99,6 +100,9 @@ class WizardState:
         """Plain-English plan summary for the review page."""
         a = self.adapter
         out = [f"Firmware: {a.label}", f"SD card: {self.target}", ""]
+        writes = self.do_restore or self.do_platforms or self.do_roms or self.do_ports
+        if self.auto_backup and writes and not (self.do_backup and "saves" in self.backup_categories):
+            out.append(f"* Safety backup of Saves/ into {self.backup_dest} before anything changes")
         if self.do_backup:
             out.append(f"* Back up ({', '.join(self.backup_categories)}) as {self.backup_format} into {self.backup_dest}")
         if self.do_restore:
@@ -140,4 +144,5 @@ def execute_plan(
         restore_snapshot=state.restore_path if state.do_restore else None,
         restore_categories=state.restore_categories or None,
         restore_force=state.restore_force,
+        auto_backup=state.auto_backup,
     )

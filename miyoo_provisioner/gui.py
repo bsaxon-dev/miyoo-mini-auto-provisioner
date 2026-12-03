@@ -262,10 +262,15 @@ class TasksPage(Page):
             self.vars[key] = v
             ttk.Checkbutton(self, text=label, variable=v).pack(anchor="w", pady=(8, 0))
             ttk.Label(self, text=desc, foreground="#555", wraplength=WRAP - 30).pack(anchor="w", padx=24)
+        ttk.Separator(self).pack(fill="x", pady=14)
+        self.auto = tk.BooleanVar(value=self.s.auto_backup)
+        ttk.Checkbutton(self, text="Automatically back up Saves/ before changing the card (recommended)", variable=self.auto).pack(anchor="w")
+        ttk.Label(self, text="Skipped for a blank card, or when your own backup already includes saves.", foreground="#555").pack(anchor="w", padx=24)
 
     def validate(self) -> str | None:
         if not any(v.get() for v in self.vars.values()):
             return "Choose at least one task."
+        self.s.auto_backup = self.auto.get()
         for k, v in self.vars.items():
             setattr(self.s, f"do_{k}", v.get())
         return None
@@ -579,6 +584,8 @@ class PortsPage(Page):
         if not p:
             return
         txt = f"{p.name}: {p.notes or 'No notes.'}\nCompatibility: {p.os_note(self.s.os_mode)}\nSource: {p.upstream}"
+        if p.install_hint:
+            txt += f"\n{p.install_hint}."
         if p.requires_game_data:
             txt += "\nThis port needs game files you own (e.g. from your own copy of the game)."
         self.detail.configure(text=txt)
@@ -705,6 +712,8 @@ class RunPage(Page):
                        f"refused {t['refused']} protected paths.\n")
         if rep.snapshot:
             self.log.write(f"Backup saved: {rep.snapshot}\n")
+        if rep.auto_snapshot:
+            self.log.write(f"Safety backup of Saves/ saved: {rep.auto_snapshot}\n")
         for n in rep.notes + rep.executor.warnings:
             self.log.write(plain(n) + "\n", "err" if "FAILED" in n else None)
         self.log.write("\nYou can safely eject the SD card now.\n")

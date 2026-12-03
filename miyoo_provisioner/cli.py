@@ -15,7 +15,7 @@ from rich.prompt import Confirm, IntPrompt, Prompt
 from rich.table import Table
 
 from . import __version__, backup as backup_mod, catalog, detect, ports as ports_mod, roms
-from .engine import DEFAULT_BACKUP_DIR, install_ports, run_profile
+from .engine import DEFAULT_BACKUP_DIR, auto_backup_saves, install_ports, run_profile
 from .adapters import BACKUP_CATEGORIES, PLATFORM_CODES, OSAdapter, OSMode, get_adapter
 from .fsops import Executor, human
 from .profile import BackupProfile, PlatformSpec, Profile, RomSource, load_profile, save_profile
@@ -32,6 +32,7 @@ class State:
     dry_run: bool = False
     cache_dir: Path = catalog.DEFAULT_CACHE
     yes: bool = False
+    auto_backup: bool = True
 
 
 def interactive() -> bool:
@@ -50,9 +51,10 @@ def main(
     dry_run: bool = typer.Option(False, "--dry-run", help="Preview every change with size estimates; touch nothing."),
     cache_dir: Path = typer.Option(catalog.DEFAULT_CACHE, "--cache-dir", help="Local staging cache."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Assume yes for confirmations (non-interactive)."),
+    no_auto_backup: bool = typer.Option(False, "--no-auto-backup", help="Skip the automatic Saves/ safety backup before writes."),
     version: bool = typer.Option(False, "--version", callback=_version_cb, is_eager=True, help="Show version and exit."),
 ) -> None:
-    ctx.obj = State(dry_run, cache_dir, yes)
+    ctx.obj = State(dry_run, cache_dir, yes, not no_auto_backup)
 
 
 # ---------------------------------------------------------------- context
@@ -118,6 +120,18 @@ def setup(st: State, os_opt, target_opt, profile: Optional[Profile], title: str,
             console.print("[red]Aborted due to layout mismatch (use --yes to override).[/]")
             raise typer.Exit(1)
     return adapter, target
+
+
+def safety_backup(st: State, adapter: OSAdapter, root: Path, prof: Optional[Profile] = None) -> None:
+    """Automatic Saves/ snapshot before commands that write to the card (skip with --no-auto-backup)."""
+    if not st.auto_backup:
+        return
+    bp = prof.backup if prof else None
+    try:
+        auto_backup_saves(root, adapter, bp.dest if bp else None, "zip", console, st.dry_run)
+    except backup_mod.BackupError as e:
+        console.print(f"[red]Safety backup failed, aborting before any change: {e}[/]")
+        raise typer.Exit(1)
 
 
 def make_executor(st: State, adapter: OSAdapter, target: Path) -> Executor:
@@ -341,6 +355,7 @@ def _do_restore(st: State, adapter: OSAdapter, root: Path, snapshot: Path, categ
     ex = make_executor(st, adapter, root)
     if not st.dry_run and not st.yes and interactive() and not Confirm.ask(f"Restore {snapshot} onto {root}? Existing files will be overwritten.", default=False):
         raise typer.Exit(1)
+    safety_backup(st, adapter, root)
     try:
         backup_mod.restore(snapshot, ex, cats, force)
     except (backup_mod.BackupError, FileNotFoundError, KeyError) as e:
@@ -436,11 +451,13 @@ def ports_install(
         raise typer.Exit(2)
     if not selected:
         return
+    safety_backup(st, adapter, root, prof)
     ex = make_executor(st, adapter, root)
     gd = prof.game_data_sources if prof else {}
     provided: set[str] = set()
-    results, failures = install_ports(ex, selected, gd, provided, st.cache_dir, console)
-    summary(ex, st, ["\n[bold]Game data checklist[/]", *ports_mod.checklist(selected, results, provided)] + [f"[red]FAILED: {f}[/]" for f in failures])
+    results, failures, manual = install_ports(ex, selected, gd, provided, st.cache_dir, console)
+    summary(ex, st, ["\n[bold]Game data checklist[/]", *ports_mod.checklist(selected, results, provided)]
+            + [f"[yellow]MANUAL INSTALL: {m}[/]" for m in manual] + [f"[red]FAILED: {f}[/]" for f in failures])
     if failures:
         raise typer.Exit(1)
 
@@ -469,6 +486,7 @@ def roms_cmd(
     sources = [(p, {}) for p in rom_source]
     if prof:
         sources = [(rs.path, rs.aliases) for rs in prof.rom_sources] + sources
+    safety_backup(st, adapter, root, prof)
     ex = make_executor(st, adapter, root)
     enabled = {p.code for p in prof.platforms} if prof and prof.platforms else None
     rep = roms.migrate(sources, ex, collision, algo, enabled)
@@ -494,7 +512,7 @@ def apply(
     try:
         rep = run_profile(
             prof, adapter, root, dry_run=st.dry_run, cache_dir=st.cache_dir, console=console,
-            do_backup=do_backup, offline=offline, extra_rom_sources=list(rom_source or []),
+            do_backup=do_backup, offline=offline, extra_rom_sources=list(rom_source or []), auto_backup=st.auto_backup,
         )
     except backup_mod.BackupError as e:
         console.print(f"[red]Backup failed, aborting before any change: {e}[/]")

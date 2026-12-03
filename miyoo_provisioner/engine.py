@@ -27,6 +27,18 @@ class RunReport:
     notes: list[str] = field(default_factory=list)  # rich-markup lines
     failures: list[str] = field(default_factory=list)
     snapshot: Path | None = None
+    auto_snapshot: Path | None = None
+    manual: list[str] = field(default_factory=list)
+
+
+def auto_backup_saves(root: Path, adapter: OSAdapter, dest: Path | None, fmt: str, console: Console, dry_run: bool) -> Path | None:
+    """Safety snapshot of Saves/ taken before the tool changes the card."""
+    console.print("\n[bold]Safety backup of Saves/[/]")
+    try:
+        return backup_mod.create_backup(root, adapter, backup_mod.BackupSpec(["saves"]), dest or DEFAULT_BACKUP_DIR, fmt, dry_run, console)
+    except backup_mod.NothingToBackup:
+        console.print("  No saves on the card yet; nothing to back up.")
+        return None
 
 
 def install_ports(
@@ -37,16 +49,18 @@ def install_ports(
     cache_dir: Path,
     console: Console,
     cancel: Callable[[], bool] | None = None,
-) -> tuple[dict[str, ports_mod.InstallResult], list[str]]:
+) -> tuple[dict[str, ports_mod.InstallResult], list[str], list[str]]:
+    """Returns (results, failures, manual-install notes)."""
     results: dict[str, ports_mod.InstallResult] = {}
     failures: list[str] = []
+    manual: list[str] = []
     with httpx.Client(timeout=30, follow_redirects=True) as client:
         for p in selected:
             if cancel and cancel():
                 raise Cancelled()
             console.print(f"\n[bold]{p.name}[/]  ({p.upstream})")
             if p.status == "source-only":
-                failures.append(f"{p.name}: source-only, no binary release")
+                manual.append(f"{p.name}: source-only, no binary release. Install manually: {p.upstream}")
                 continue
             try:
                 asset = github.resolve_asset(p, ex.adapter.mode, client)
@@ -55,6 +69,10 @@ def install_ports(
                     t = prog.add_task("dl", total=asset.size or None)
                     arc = github.download(asset, cache_dir, client, lambda d, tot: prog.update(t, completed=d, total=tot or None))
                 res = ports_mod.install_archive(arc, p, ex)
+            except github.NoArchiveError:
+                manual.append(f"{p.name}: its release has no .zip/.tar.gz (e.g. .ipk or .7z). Install manually: {p.upstream}")
+                console.print("  [yellow]Needs manual install (see summary).[/]")
+                continue
             except (github.ReleaseError, httpx.HTTPError, catalog.CatalogError, OSError) as e:
                 failures.append(f"{p.name}: {e}")
                 console.print(f"  [red]{e}[/]")
@@ -70,7 +88,7 @@ def install_ports(
                     failures.append(f"{p.name}: {e}")
             for n in res.notes:
                 console.print(f"  [yellow]note:[/] {n}")
-    return results, failures
+    return results, failures, manual
 
 
 def run_profile(
@@ -89,6 +107,7 @@ def run_profile(
     restore_snapshot: Path | None = None,
     restore_categories: list[str] | None = None,
     restore_force: bool = False,
+    auto_backup: bool = True,
 ) -> RunReport:
     """Backup (optional) -> restore (optional) -> platforms -> ROM migration -> ports -> game data.
 
@@ -109,6 +128,11 @@ def run_profile(
 
     ex = Executor(root, adapter, dry_run=dry_run, console=console, show_each=dry_run)
     rep = RunReport(ex, snapshot=snapshot)
+    writes = bool(restore_snapshot or prof.platforms or prof.rom_sources or prof.ports or extra_rom_sources)
+    explicit_saves = do_backup and "saves" in prof.backup.categories
+    if auto_backup and writes and not explicit_saves:
+        rep.auto_snapshot = auto_backup_saves(root, adapter, prof.backup.dest, prof.backup.format, console, dry_run)
+    check()
     if restore_snapshot:
         console.print(f"\n[bold]Restore[/] {restore_snapshot}")
         backup_mod.restore(Path(restore_snapshot), ex, restore_categories, restore_force)
@@ -133,9 +157,10 @@ def run_profile(
         selected, missing = catalog.find_by_names(plist, prof.ports)
         rep.notes += [f"[red]Unknown/ambiguous port: {m}[/]" for m in missing]
         provided: set[str] = set()
-        results, failures = install_ports(ex, selected, prof.game_data_sources, provided, cache_dir, console, cancel)
-        rep.failures = failures
+        results, failures, manual = install_ports(ex, selected, prof.game_data_sources, provided, cache_dir, console, cancel)
+        rep.failures, rep.manual = failures, manual
         rep.notes += [f"[red]FAILED: {f}[/]" for f in failures]
+        rep.notes += [f"[yellow]MANUAL INSTALL: {m}[/]" for m in manual]
         cl = ports_mod.checklist(selected, results, provided)
         if cl:
             rep.notes += ["", "[bold]Game data checklist[/]", *cl]

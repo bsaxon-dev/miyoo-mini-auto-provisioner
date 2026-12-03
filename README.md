@@ -49,7 +49,10 @@ See `provision-profile.example.yaml` for the full schema.
 
 * Nothing is ever deleted; existing files are overwritten only when the chosen rule says so.
 * Writes under `.tmp_update/` (OnionOS) or `.tmp_update/`, `miyoo/` (Stock) are refused outright.
-* Writing under `Onion/` (OnionOS) or `Emu/`, `RetroArch/` (Stock) succeeds but is reported as a warning.
+* Writes under `.tmp_update/`, `miyoo/` (the stock MainUI/libs, present on Onion cards too) and `System Volume Information/` are refused on both firmwares.
+* Writing under `RetroArch/.retroarch` (OnionOS) or `Emu/`, `RetroArch/` (Stock) succeeds but is reported as a warning.
+* **Automatic safety backup:** before any real write (apply, roms, ports install, restore, and the GUI) `Saves/` is snapshotted first;
+  skipped on a blank card or when your own backup already includes saves. Opt out with `--no-auto-backup` (GUI: untick the box).
 * `Saves/` is only read by backup and only written by an explicit `restore`.
 * `.sh` files are always written with LF endings. `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*` are never copied.
 * Port archives are path-sanitised (no `..`, absolute paths) and verified by size / SHA-256 when GitHub publishes a digest.
@@ -65,13 +68,15 @@ See `provision-profile.example.yaml` for the full schema.
   card just warns, so you can provision or restore onto a freshly formatted card.
 * **Dry-run and downloads:** `--dry-run` never writes to the SD card, but `ports install` / `apply` still download release archives into the
   local staging cache (`~/.miyoo-provisioner/cache`) so the preview can list exact files and sizes.
-* **Ports without a zip/tar.gz release** (e.g. releases that ship only an `.ipk`) cannot be installed automatically and are reported as failures.
+* **Ports without a zip/tar.gz release** (`.ipk`-only, `.7z`-only, source-only) are not installed; they are listed as `MANUAL INSTALL` with a
+  link to the release page and do not count as failures.
 * **GUI:** backs up whole categories only (per-platform / per-emulator backup is CLI/profile only); the wizard is exercised by
   automated tests and screenshots on Windows only, and the Linux GUI build is untested.
 * **Interactive backup:** with no `--categories`/`--profile` on a terminal you get a numbered category checklist (and optional per-folder
   picking for `roms` / `emus`); non-interactive runs default to `saves`.
-* The Stock OS and OnionOS folder layouts are encoded from the spec and public knowledge, not verified against a physical card. Check
-  `miyoo_provisioner/adapters.py` against your card before relying on it, and run with `--dry-run` first.
+* **OnionOS layout** was checked against a real card (no top-level `Onion/` folder; `.tmp_update/` is the marker; settings live in
+  `Saves/CurrentProfile/config` and `RetroArch/.retroarch`). **Stock OS layout is still unverified** against a real stock card - run
+  with `--dry-run` first and check `miyoo_provisioner/adapters.py`.
 * `.7z` port archives are not supported (zip / tar.gz only). `GITHUB_TOKEN` is honoured to avoid API rate limits.
 
 ## Develop / build

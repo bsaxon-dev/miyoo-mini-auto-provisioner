@@ -79,8 +79,9 @@ class OSAdapter:
 ONIONOS = OSAdapter(
     mode=OSMode.onionos,
     label="OnionOS",
-    markers=(".tmp_update", "Onion", "Emu", "Roms", "App", "Saves"),
-    strong_markers=(".tmp_update", "Onion"),
+    # Verified against a real OnionOS card: there is no top-level Onion/ folder; .tmp_update/ is the marker.
+    markers=(".tmp_update", "Emu", "Roms", "App", "Saves"),
+    strong_markers=(".tmp_update",),
     saves_dir="Saves",
     bios_dir="BIOS",
     roms_dir="Roms",
@@ -90,13 +91,15 @@ ONIONOS = OSAdapter(
     backup_map={
         "saves": ("Saves",),
         "bios": ("BIOS",),
-        "configs": ("Onion", "RetroArch/.retroarch"),
+        # Onion keeps its settings in the active profile and the RetroArch config dir.
+        "configs": ("RetroArch/.retroarch", "Saves/CurrentProfile/config"),
         "emus": ("Emu",),
         "roms": ("Roms",),
         "apps": ("App",),
     },
-    protected=(".tmp_update",),
-    warn_on=("Onion",),
+    # miyoo/ holds the stock MainUI + libs even on an Onion card; never write there.
+    protected=(".tmp_update", "miyoo", "system volume information"),
+    warn_on=("RetroArch/.retroarch",),
 )
 
 STOCK = OSAdapter(
@@ -119,7 +122,7 @@ STOCK = OSAdapter(
         "roms": ("Roms",),
         "apps": ("App",),
     },
-    protected=(".tmp_update", "miyoo"),
+    protected=(".tmp_update", "miyoo", "system volume information"),
     warn_on=("Emu", "RetroArch"),
     unsupported_platforms=frozenset({"NEOGEO", "PORTS"}),
 )

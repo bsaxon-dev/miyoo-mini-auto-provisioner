@@ -25,6 +25,10 @@ class BackupError(Exception):
     pass
 
 
+class NothingToBackup(BackupError):
+    pass
+
+
 @dataclass
 class BackupSpec:
     categories: list[str] = field(default_factory=lambda: ["saves"])
@@ -46,18 +50,23 @@ def plan_paths(root: Path, adapter: OSAdapter, spec: BackupSpec) -> list[str]:
             else:
                 rels = [rel]
             paths.extend(r for r in rels if adapter.abs(root, r).exists())
-    return list(dict.fromkeys(paths))
+    paths = list(dict.fromkeys(paths))
+    # Drop paths already covered by a selected parent (e.g. Saves/CurrentProfile/config inside Saves).
+    return [p for p in paths if not any(p != q and p.lower().startswith(q.lower() + "/") for q in paths)]
 
 
 def _files(root: Path, rels: list[str]):
+    seen: set[str] = set()  # categories may overlap (e.g. saves + configs under Saves/)
     for rel in rels:
         p = root.joinpath(*rel.split("/"))
         if p.is_file():
-            yield rel, p
+            candidates = [(rel, p)]
         else:
-            for f in sorted(p.rglob("*")):
-                if f.is_file() and not is_junk(f.name):
-                    yield f.relative_to(root).as_posix(), f
+            candidates = [(f.relative_to(root).as_posix(), f) for f in sorted(p.rglob("*")) if f.is_file() and not is_junk(f.name)]
+        for r, f in candidates:
+            if r not in seen:
+                seen.add(r)
+                yield r, f
 
 
 def _manifest(adapter: OSAdapter, spec: BackupSpec, rels: list[str], count: int, size: int) -> dict:
@@ -100,7 +109,7 @@ def create_backup(
             console.print(f"[dim][dry-run] ... and {len(files) - 50} more files[/]")
         return None
     if not files:
-        raise BackupError("Nothing to back up: none of the selected paths exist on the card")
+        raise NothingToBackup("Nothing to back up: none of the selected paths exist on the card")
 
     manifest = json.dumps(_manifest(adapter, spec, rels, len(files), total), indent=2).encode()
     Path(dest_root).mkdir(parents=True, exist_ok=True)
