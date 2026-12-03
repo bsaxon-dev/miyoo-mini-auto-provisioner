@@ -1,0 +1,28 @@
+# Example: miyoo-provisioner apply --profile provision-profile.example.yaml --target E:\
+os_mode: onionos            # onionos | stock  (omit to be asked)
+
+backup:
+  categories: [saves, bios, configs]   # saves, bios, configs, emus, roms, apps
+  platforms: []                        # limit 'roms' to folders, e.g. [GBA, PS]; empty = all
+  emus: []                             # limit 'emus' to Emu folders; empty = all
+  format: zip                          # dir | zip | tar.zst
+  # dest: D:/miyoo-backups
+
+platforms: [FC, SFC, GB, GBC, GBA, MD, PS, PORTS]   # or [{code: PS, core: pcsx}]
+
+rom_sources:
+  - D:/ROMs
+  - path: E:/OtherRoms
+    aliases: { "Super Nintendo Games": SFC }
+
+collision: skip              # skip | overwrite-newer | overwrite-all | checksum
+checksum_algo: sha1          # sha1 | md5
+
+ports: ["Quake II", "Half-Life"]
+
+# Bring your own game data (legally owned). Copied into the port's install dir unless 'dest' is given.
+game_data_sources:
+  "Half-Life": D:/Steam/steamapps/common/Half-Life/valve
+  "Quake II":
+    source: D:/Quake2/baseq2
+    dest: Roms/PORTS/Quake2/baseq2

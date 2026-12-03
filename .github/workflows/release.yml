@@ -1,0 +1,57 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, artifact: miyoo-provisioner-windows-x86_64.exe, bin: dist/miyoo-provisioner.exe }
+          - { os: ubuntu-latest, artifact: miyoo-provisioner-linux-x86_64, bin: dist/miyoo-provisioner }
+          - { os: ubuntu-24.04-arm, artifact: miyoo-provisioner-linux-arm64, bin: dist/miyoo-provisioner }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: ./build_windows.ps1
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: bash build_linux.sh
+      - name: Smoke test
+        shell: bash
+        run: ${{ matrix.bin }} --version
+      - run: mv "${{ matrix.bin }}" "dist/${{ matrix.artifact }}"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with: { files: out/* }
