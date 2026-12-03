@@ -12,7 +12,7 @@ def test_adapter_paths_differ_by_os():
     assert STOCK.ports_dir == "App"
     assert ONIONOS.rom_dir("gba") == "Roms/GBA"
     assert ONIONOS.backup_map["configs"] == ("RetroArch/.retroarch", "Saves/CurrentProfile/config")
-    assert STOCK.backup_map["configs"] == ("RetroArch/.retroarch",)
+    assert STOCK.backup_map["configs"] == ("RetroArch/.retroarch/retroarch.cfg", "RetroArch/.retroarch/config")
 
 
 def test_stock_rejects_unsupported_platform():
@@ -237,3 +237,27 @@ def test_configs_backup_uses_real_dirs_and_does_not_duplicate(onion_sd, quiet, t
 
 def test_plan_paths_drops_nested(onion_sd):
     assert backup.plan_paths(onion_sd, ONIONOS, backup.BackupSpec(["saves", "configs"])) == ["Saves", "RetroArch/.retroarch"]
+
+
+# ---- Stock OS (experimental) ---------------------------------------------------------
+def test_stock_is_flagged_experimental_onion_verified():
+    assert STOCK.verified is False and ONIONOS.verified is True
+
+
+def test_stock_bios_backup_uses_documented_system_dir(tmp_path, quiet):
+    sd = tmp_path / "s"
+    for rel in ("RetroArch/.retroarch/system/scph1001.bin", "RetroArch/.retroarch/retroarch.cfg", "Roms/GBA/a.gba", "App/x/y"):
+        (sd / rel).parent.mkdir(parents=True, exist_ok=True)
+        (sd / rel).write_bytes(b"x")
+    assert detect.analyze(sd).guess == "stock"
+    spec = backup.BackupSpec(["bios", "configs"])
+    assert backup.plan_paths(sd, STOCK, spec) == ["RetroArch/.retroarch/system", "RetroArch/.retroarch/retroarch.cfg"]
+    snap = backup.create_backup(sd, STOCK, spec, tmp_path / "bk", "dir", console=quiet)
+    assert (snap / "data/RetroArch/.retroarch/system/scph1001.bin").exists()
+
+
+def test_stock_protects_firmware_dirs(stock_sd, make_ex):
+    ex = make_ex(stock_sd, STOCK)
+    for rel in ("miyoo354/x", "System Volume Information/x"):
+        with pytest.raises(ProtectedPathError):
+            ex.write_bytes(stock_sd / rel, b"x")

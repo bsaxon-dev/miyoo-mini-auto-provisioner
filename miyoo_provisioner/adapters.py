@@ -46,6 +46,8 @@ class OSAdapter:
     # Platform code -> Roms / Emu folder name (identity unless overridden).
     rom_names: dict[str, str] = field(default_factory=dict)
     emu_names: dict[str, str] = field(default_factory=dict)
+    # False = layout not confirmed against a real card; UIs show an 'experimental' warning.
+    verified: bool = True
 
     def rom_dir(self, code: str) -> str:
         code = self._check(code)
@@ -105,7 +107,10 @@ ONIONOS = OSAdapter(
 STOCK = OSAdapter(
     mode=OSMode.stock,
     label="Stock OS",
-    markers=("RetroArch", "Roms", "BIOS", "Saves", "App"),
+    # EXPERIMENTAL / unverified on hardware. Public guides document only RetroArch/.retroarch/system for
+    # stock BIOS; the rest is a conservative best guess. Paths that do not exist on a card are simply skipped.
+    verified=False,
+    markers=("RetroArch", "Roms", "Emu", "App", "RApp"),
     strong_markers=(),
     saves_dir="Saves",
     bios_dir="BIOS",
@@ -115,15 +120,17 @@ STOCK = OSAdapter(
     # Stock firmware has no PORTS launcher; ports live as App/ entries.
     ports_dir="App",
     backup_map={
-        "saves": ("Saves",),
-        "bios": ("BIOS",),
-        "configs": ("RetroArch/.retroarch",),
+        # Stock save location is not documented; cover the spec's Saves/ and RetroArch's defaults.
+        "saves": ("Saves", "RetroArch/.retroarch/saves", "RetroArch/.retroarch/states"),
+        # Documented: stock BIOS lives in RetroArch/.retroarch/system.
+        "bios": ("RetroArch/.retroarch/system", "BIOS"),
+        "configs": ("RetroArch/.retroarch/retroarch.cfg", "RetroArch/.retroarch/config"),
         "emus": ("Emu",),
         "roms": ("Roms",),
-        "apps": ("App",),
+        "apps": ("App", "RApp"),
     },
-    protected=(".tmp_update", "miyoo", "system volume information"),
-    warn_on=("Emu", "RetroArch"),
+    protected=(".tmp_update", "miyoo", "miyoo354", "system volume information"),
+    warn_on=("Emu", "RetroArch", "RApp"),
     unsupported_platforms=frozenset({"NEOGEO", "PORTS"}),
 )
 

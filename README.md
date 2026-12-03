@@ -75,8 +75,12 @@ See `provision-profile.example.yaml` for the full schema.
 * **Interactive backup:** with no `--categories`/`--profile` on a terminal you get a numbered category checklist (and optional per-folder
   picking for `roms` / `emus`); non-interactive runs default to `saves`.
 * **OnionOS layout** was checked against a real card (no top-level `Onion/` folder; `.tmp_update/` is the marker; settings live in
-  `Saves/CurrentProfile/config` and `RetroArch/.retroarch`). **Stock OS layout is still unverified** against a real stock card - run
-  with `--dry-run` first and check `miyoo_provisioner/adapters.py`.
+  `Saves/CurrentProfile/config` and `RetroArch/.retroarch`). **Stock OS support is experimental** and unverified on a real stock card
+  (the CLI and GUI both say so). Public guides document only one stock fact - BIOS files live in `RetroArch/.retroarch/system` - and do
+  not give a full stock listing, stock save locations or stock ROM folder names. Stock backups therefore cover several candidate paths
+  (`Saves`, `RetroArch/.retroarch/saves|states|system|config`, `BIOS`, `App`, `RApp`, `Emu`, `Roms`); paths absent from a card are skipped.
+  Folders `miyoo/`, `miyoo354/`, `.tmp_update/` and `System Volume Information/` are protected as a precaution. If you can send a
+  top-level listing of a real stock card, `miyoo_provisioner/adapters.py` can be corrected to match.
 * `.7z` port archives are not supported (zip / tar.gz only). `GITHUB_TOKEN` is honoured to avoid API rate limits.
 
 ## Develop / build

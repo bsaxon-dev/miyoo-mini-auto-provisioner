@@ -101,6 +101,8 @@ def resolve_target(target: Optional[Path], profile: Optional[Profile], st: State
 def header(adapter: OSAdapter, target: Path, st: State, title: str) -> None:
     mode = "[yellow]DRY RUN[/] " if st.dry_run else ""
     console.print(Panel(f"{mode}[bold]{title}[/]\nFirmware: [bold cyan]{adapter.label}[/]   Target: [bold]{target}[/]", title=f"miyoo-provisioner {__version__}"))
+    if not adapter.verified:
+        console.print(f"[yellow]Experimental: the {adapter.label} layout is not verified on real hardware. Use --dry-run first and keep a backup.[/]")
 
 
 def setup(st: State, os_opt, target_opt, profile: Optional[Profile], title: str, require_target: bool = True):

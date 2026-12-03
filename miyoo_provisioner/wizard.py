@@ -100,6 +100,8 @@ class WizardState:
         """Plain-English plan summary for the review page."""
         a = self.adapter
         out = [f"Firmware: {a.label}", f"SD card: {self.target}", ""]
+        if not a.verified:
+            out += [f"NOTE: {a.label} support is experimental (layout not verified on real hardware). Preview first.", ""]
         writes = self.do_restore or self.do_platforms or self.do_roms or self.do_ports
         if self.auto_backup and writes and not (self.do_backup and "saves" in self.backup_categories):
             out.append(f"* Safety backup of Saves/ into {self.backup_dest} before anything changes")

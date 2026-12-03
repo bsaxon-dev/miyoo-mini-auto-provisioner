@@ -148,7 +148,7 @@ class FirmwarePage(Page):
         self.var = tk.StringVar(value=self.s.os_mode.value if self.s.os_mode else "")
         for val, label, desc in (
             ("onionos", "OnionOS (custom firmware)", "Has a .tmp_update folder. Ports install under Roms/PORTS and show up in the PORTS menu."),
-            ("stock", "Stock OS (Miyoo stock firmware)", "The firmware the device shipped with. No built-in ports launcher, so port support is limited."),
+            ("stock", "Stock OS (Miyoo stock firmware) - experimental", "The firmware the device shipped with. Experimental: its folder layout is not verified on real hardware, and there is no built-in ports launcher. Always preview first."),
         ):
             ttk.Radiobutton(self, text=label, value=val, variable=self.var).pack(anchor="w", pady=(10, 0))
             ttk.Label(self, text=desc, wraplength=WRAP - 30, foreground="#555").pack(anchor="w", padx=24)

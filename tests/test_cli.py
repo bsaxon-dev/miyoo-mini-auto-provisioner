@@ -135,3 +135,10 @@ def test_cli_auto_backup_and_opt_out(onion_sd, tmp_path):
     r = runner.invoke(app, base)
     assert r.exit_code == 0, r.output
     assert len(list(Path("backups").iterdir())) == 1
+
+
+def test_stock_shows_experimental_warning_onion_does_not(stock_sd, onion_sd):
+    r = runner.invoke(app, ["--dry-run", "backup", "--os", "stock", "--target", str(stock_sd), "-c", "saves"])
+    assert "Experimental" in r.output
+    r = runner.invoke(app, ["--dry-run", "backup", "--os", "onionos", "--target", str(onion_sd), "-c", "saves"])
+    assert "Experimental" not in r.output

@@ -202,3 +202,10 @@ def test_manual_install_is_reported_not_failed(onion_sd, tmp_path, monkeypatch):
     assert all("Install manually: https://github.com/a/" in m for m in rep.manual)
     assert any("MANUAL INSTALL" in n for n in rep.notes)
     assert "Manual install only" in src.install_hint and ipk.install_hint == ""
+
+
+def test_stock_plan_describes_experimental(stock_sd):
+    sep = chr(10)
+    s = WizardState(os_mode=OSMode.stock, target=stock_sd)
+    assert "experimental" in sep.join(s.describe())
+    assert "experimental" not in sep.join(WizardState(os_mode=OSMode.onionos, target=stock_sd).describe())
