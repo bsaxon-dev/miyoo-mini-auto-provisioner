@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO
@@ -54,6 +55,39 @@ def human(n: float) -> str:
 
 class ProtectedPathError(Exception):
     pass
+
+
+class InsufficientSpaceError(Exception):
+    """The card does not have enough free space for the planned writes."""
+
+
+FAT32_MAX_FILE = 4 * 1024**3 - 1  # largest file a FAT32 card can hold
+
+
+@dataclass
+class SpaceCheck:
+    needed: int
+    free: int
+
+    @property
+    def shortfall(self) -> int:
+        return max(0, self.needed - self.free)
+
+    @property
+    def ok(self) -> bool:
+        return self.needed <= self.free
+
+    def describe(self) -> str:
+        return f"needs {human(self.needed)}, {human(self.free)} free on the card"
+
+
+def space_check(root: Path, sizes: Iterable[int]) -> SpaceCheck:
+    """Compare the bytes in `sizes` (oversize FAT32 files excluded) with free space under `root`.
+
+    This is a conservative estimate: overwritten files are counted at full size.
+    """
+    needed = sum(s for s in sizes if s <= FAT32_MAX_FILE)
+    return SpaceCheck(needed, shutil.disk_usage(root).free)
 
 
 STYLES = {"add": "green", "overwrite": "yellow", "skip": "dim", "mkdir": "cyan", "warn": "bold yellow", "refuse": "bold red"}
@@ -114,6 +148,28 @@ class Executor:
             note = f"  [dim]{a.note}[/]" if a.note else ""
             self.console.print(f"[{STYLES[a.kind]}]{tag}{MARKS[a.kind]} {a.kind:<9} {a.path}{size}[/]{note}", highlight=False)
 
+    def too_big(self, rel: str, size: int) -> bool:
+        """True (and recorded as skipped + warned) when a file exceeds the FAT32 4 GiB limit."""
+        if size <= FAT32_MAX_FILE:
+            return False
+        verb = "would skip" if self.dry_run else "skipped"
+        self.warnings.append(f"{verb} {rel} ({human(size)}): larger than 4 GiB, which a FAT32 card cannot hold")
+        self._record(Action("skip", rel, size, "larger than 4 GiB (FAT32 limit)"))
+        return True
+
+    def ensure_space(self, sizes: Iterable[int], what: str = "this run") -> SpaceCheck:
+        """Preflight free-space check. Dry-run: report/warn. Real run: raise before anything is written."""
+        chk = space_check(self.root, sizes)
+        if self.dry_run:
+            self.console.print(f"[dry-run] Space for {what}: {chk.describe()}", highlight=False, markup=False)
+            if not chk.ok:
+                self.warnings.append(f"Not enough free space for {what}: {chk.describe()} (short by {human(chk.shortfall)})")
+        elif not chk.ok:
+            raise InsufficientSpaceError(
+                f"Not enough free space for {what}: {chk.describe()} (short by {human(chk.shortfall)}). Nothing was written."
+            )
+        return chk
+
     # ---- mutations -----------------------------------------------------
     def mkdir(self, dst: Path) -> None:
         rel = self.check(dst)
@@ -130,6 +186,8 @@ class Executor:
         rel = self.check(dst)
         if needs_lf(dst):
             data = sanitize_lf(data)
+        if self.too_big(rel, len(data)):
+            return False
         existed = dst.exists()
         if existed and not overwrite:
             self._record(Action("skip", rel, len(data), "exists"))
@@ -145,6 +203,8 @@ class Executor:
         if needs_lf(dst):
             return self.write_bytes(dst, fobj.read(), overwrite)
         rel = self.check(dst)
+        if self.too_big(rel, size):
+            return False
         existed = dst.exists()
         if existed and not overwrite:
             self._record(Action("skip", rel, size, "exists"))
@@ -162,6 +222,8 @@ class Executor:
         rel = self.check(dst)
         existed = dst.exists()
         size = Path(src).stat().st_size
+        if self.too_big(rel, size):
+            return False
         if existed and not overwrite:
             self._record(Action("skip", rel, size, "exists"))
             return False

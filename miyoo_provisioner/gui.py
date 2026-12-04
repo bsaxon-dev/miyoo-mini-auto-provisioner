@@ -735,8 +735,9 @@ class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title(f"Miyoo Provisioner {__version__}")
-        self.geometry("900x700")
-        self.minsize(820, 620)
+        k = max(1.0, self.winfo_fpixels("1i") / 96)  # grow the window with the display scale
+        self.geometry(f"{int(900 * k)}x{int(700 * k)}")
+        self.minsize(int(820 * k), int(620 * k))
         try:
             ttk.Style(self).theme_use("vista" if sys.platform == "win32" else "clam")
         except tk.TclError:
@@ -844,7 +845,21 @@ class App(tk.Tk):
         self.destroy()
 
 
+def enable_hidpi() -> bool:
+    """Opt in to per-process DPI awareness on Windows so text is not bitmap-scaled (blurry). No-op elsewhere."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        return True
+    except Exception:  # old Windows, already set, or no shcore
+        return False
+
+
 def main() -> None:
+    enable_hidpi()
     App().mainloop()
 
 

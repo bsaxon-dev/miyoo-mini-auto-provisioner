@@ -100,6 +100,11 @@ def create_backup(
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     name = {"dir": stamp, "zip": f"{stamp}.zip", "tar.zst": f"{stamp}.tar.zst"}[fmt]
     dest = Path(dest_root) / name
+    n = 1
+    while dest.exists():  # two snapshots in the same second: stamp_2, stamp_3, ...
+        n += 1
+        name = {"dir": f"{stamp}_{n}", "zip": f"{stamp}_{n}.zip", "tar.zst": f"{stamp}_{n}.tar.zst"}[fmt]
+        dest = Path(dest_root) / name
     console.print(f"Backup [{adapter.label}] categories={','.join(spec.categories)} -> {dest}")
     console.print(f"  {len(files)} files, {human(total)} from: {', '.join(rels) or '(nothing found)'}")
     if dry_run:
@@ -205,10 +210,16 @@ def restore(
     allowed: list[str] | None = None
     if categories:
         allowed = [p.lower() for c in categories for p in ex.adapter.backup_map[c]]
+
+    def selected(rel: str) -> bool:
+        low = rel.lower()
+        return allowed is None or any(low == a or low.startswith(a + "/") for a in allowed)
+
+    # Preflight (dry-run: warn; real run: abort before writing anything).
+    ex.ensure_space([size for rel, size, _ in _iter_snapshot(snapshot) if selected(rel)], "restore")
     count = 0
     for rel, size, fh in _iter_snapshot(snapshot):
-        low = rel.lower()
-        if allowed is not None and not any(low == a or low.startswith(a + "/") for a in allowed):
+        if not selected(rel):
             continue
         if ".." in rel.split("/") or rel.startswith("/"):
             raise BackupError(f"Unsafe path in snapshot: {rel}")

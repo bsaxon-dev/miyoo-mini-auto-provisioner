@@ -9,6 +9,7 @@ from typing import Optional
 import httpx
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn
 from rich.prompt import Confirm, IntPrompt, Prompt
@@ -17,7 +18,7 @@ from rich.table import Table
 from . import __version__, backup as backup_mod, catalog, detect, ports as ports_mod, roms
 from .engine import DEFAULT_BACKUP_DIR, auto_backup_saves, install_ports, run_profile
 from .adapters import BACKUP_CATEGORIES, PLATFORM_CODES, OSAdapter, OSMode, get_adapter
-from .fsops import Executor, human
+from .fsops import Executor, InsufficientSpaceError, human
 from .profile import BackupProfile, PlatformSpec, Profile, RomSource, load_profile, save_profile
 
 console = Console()
@@ -360,7 +361,7 @@ def _do_restore(st: State, adapter: OSAdapter, root: Path, snapshot: Path, categ
     safety_backup(st, adapter, root)
     try:
         backup_mod.restore(snapshot, ex, cats, force)
-    except (backup_mod.BackupError, FileNotFoundError, KeyError) as e:
+    except (backup_mod.BackupError, InsufficientSpaceError, FileNotFoundError, KeyError) as e:
         console.print(f"[red]{e}[/]")
         raise typer.Exit(1)
     summary(ex, st)
@@ -491,8 +492,12 @@ def roms_cmd(
     safety_backup(st, adapter, root, prof)
     ex = make_executor(st, adapter, root)
     enabled = {p.code for p in prof.platforms} if prof and prof.platforms else None
-    rep = roms.migrate(sources, ex, collision, algo, enabled)
-    summary(ex, st, [f"ROMs: {rep.copied} copied, {rep.skipped} skipped, {rep.unsupported} unsupported on {adapter.label}"])
+    try:
+        rep = roms.migrate(sources, ex, collision, algo, enabled)
+    except InsufficientSpaceError as e:
+        console.print(f"[red]{escape(str(e))}[/]")
+        raise typer.Exit(1)
+    summary(ex, st, [roms.summary_line(rep, st.dry_run, adapter.label)])
 
 
 # ---------------------------------------------------------------- apply
@@ -519,8 +524,8 @@ def apply(
     except backup_mod.BackupError as e:
         console.print(f"[red]Backup failed, aborting before any change: {e}[/]")
         raise typer.Exit(1)
-    except catalog.CatalogError as e:
-        console.print(f"[red]{e}[/]")
+    except (catalog.CatalogError, InsufficientSpaceError) as e:
+        console.print(f"[red]{escape(str(e))}[/]")
         raise typer.Exit(1)
     summary(rep.executor, st, rep.notes)
 

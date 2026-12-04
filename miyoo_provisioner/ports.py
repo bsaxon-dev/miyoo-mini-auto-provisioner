@@ -125,6 +125,7 @@ def install_archive(archive: Path, port: Port, ex: Executor) -> InstallResult:
         res.notes.append(f"{len(ignored)} archive entries outside the expected layout were ignored")
     dests = list(mapping.values())
     res.install_dirs = _install_dirs(dests, adapter, port.slug)
+    ex.ensure_space([m.size for m in members if m.name in mapping], f"port {port.name}")
     for m in members:
         dest_rel = mapping.get(m.name)
         if dest_rel is None:
@@ -151,8 +152,9 @@ def copy_game_data(source: Path, dest_rel: str, ex: Executor) -> int:
     n = 0
     base = ex.adapter.abs(ex.root, dest_rel)
     files = [source] if source.is_file() else [f for f in sorted(source.rglob("*")) if f.is_file() and not is_junk(f.name)]
-    for f in files:
-        dst = base / f.name if source.is_file() else base / f.relative_to(source)
+    plan = [(f, base / f.name if source.is_file() else base / f.relative_to(source)) for f in files]
+    ex.ensure_space([f.stat().st_size for f, dst in plan if not dst.exists()], "game data")
+    for f, dst in plan:
         if ex.copy_file(f, dst, overwrite=False):
             n += 1
     return n

@@ -53,6 +53,10 @@ See `provision-profile.example.yaml` for the full schema.
 * Writing under `RetroArch/.retroarch` (OnionOS) or `Emu/`, `RetroArch/` (Stock) succeeds but is reported as a warning.
 * **Automatic safety backup:** before any real write (apply, roms, ports install, restore, and the GUI) `Saves/` is snapshotted first;
   skipped on a blank card or when your own backup already includes saves. Opt out with `--no-auto-backup` (GUI: untick the box).
+* **Free space + FAT32 preflight:** before ROM migration, each port install, game-data copy and restore, the tool estimates the bytes to write and
+  compares them with the card's free space. A real run aborts *before writing that step* if it will not fit (needed vs free is reported); a dry-run
+  prints the estimate and warns about any shortfall. Any single file over 4 GiB (FAT32 limit) is skipped with a warning (dry-run: "would skip").
+  The estimate is conservative (overwritten files count at full size).
 * `Saves/` is only read by backup and only written by an explicit `restore`.
 * `.sh` files are always written with LF endings. `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*` are never copied.
 * Port archives are path-sanitised (no `..`, absolute paths) and verified by size / SHA-256 when GitHub publishes a digest.
@@ -66,6 +70,9 @@ See `provision-profile.example.yaml` for the full schema.
   provisioning creates `Roms/<CODE>` folders and reports missing `Emu/<CODE>` folders. It does not install emulators or switch cores.
 * **Layout check:** only a card that clearly looks like the *other* firmware blocks a run (override with `--yes`). A blank or unrecognised
   card just warns, so you can provision or restore onto a freshly formatted card.
+* **Preflight scope:** the space check runs per step, so earlier steps of a profile (platform folders, a restore) may already have written
+  when a later step (e.g. ROMs) is refused for lack of space. The automatic `Saves/` backup is written to the backup folder, not checked against the card.
+* **Download progress:** terminals get a progress bar; the GUI log (and pipes) get a text line roughly every 10% (or every 1 MB if the size is unknown).
 * **Dry-run and downloads:** `--dry-run` never writes to the SD card, but `ports install` / `apply` still download release archives into the
   local staging cache (`~/.miyoo-provisioner/cache`) so the preview can list exact files and sizes.
 * **Ports without a zip/tar.gz release** (`.ipk`-only, `.7z`-only, source-only) are not installed; they are listed as `MANUAL INSTALL` with a

@@ -95,6 +95,32 @@ def resolve_asset(port: Port, mode: OSMode, client: httpx.Client) -> ReleaseAsse
     raise NoArchiveError(f"{owner}/{repo}: no .zip/.tar.gz release asset found (status: {port.status})")
 
 
+class TextProgress:
+    """Plain-text download progress for consoles that are not terminals (e.g. the GUI log).
+
+    Prints a line each time another 10% (or, when the size is unknown, another 1 MB) has arrived.
+    """
+
+    def __init__(self, console, name: str) -> None:
+        self.console, self.name, self._last = console, name, -1
+
+    def __call__(self, done: int, total: int) -> None:
+        mb = 1024 * 1024
+        if total:
+            step = done * 10 // total
+            if step <= self._last:
+                return
+            self._last = step
+            line = f"  downloading {self.name}: {done * 100 // total}% ({done / mb:.1f} / {total / mb:.1f} MB)"
+        else:
+            step = done // mb
+            if step <= max(self._last, 0):
+                return
+            self._last = step
+            line = f"  downloading {self.name}: {done / mb:.1f} MB"
+        self.console.print(line, markup=False, highlight=False)
+
+
 def download(
     asset: ReleaseAsset,
     cache_dir: Path,

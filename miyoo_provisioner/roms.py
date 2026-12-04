@@ -103,6 +103,7 @@ def migrate(
 ) -> MigrationReport:
     adapter: OSAdapter = ex.adapter
     rep = MigrationReport()
+    plan: list[tuple[RomFile, Path, bool, str]] = []
     for source, extra in sources:
         for rom in scan_source(source, build_aliases(extra), enabled):
             if not adapter.supports(rom.code):
@@ -110,12 +111,23 @@ def migrate(
                 continue
             dst = adapter.abs(ex.root, adapter.rom_dir(rom.code)) / rom.rel
             go, reason = decide(rom.src, dst, collision, algo)
-            if not go:
-                ex.skip(dst, reason, rom.src.stat().st_size)
-                rep.skipped += 1
-            elif ex.copy_file(rom.src, dst, overwrite=True):
-                rep.copied += 1
+            plan.append((rom, dst, go, reason))
+    # Preflight: abort (real run) or warn (dry-run) before anything is copied.
+    ex.ensure_space([r.src.stat().st_size for r, _, go, _ in plan if go], "ROM migration")
+    for rom, dst, go, reason in plan:
+        if not go:
+            ex.skip(dst, reason, rom.src.stat().st_size)
+            rep.skipped += 1
+        elif ex.copy_file(rom.src, dst, overwrite=True):
+            rep.copied += 1
+        else:
+            rep.skipped += 1  # e.g. larger than the FAT32 4 GiB limit
     return rep
+
+
+def summary_line(rep: MigrationReport, dry_run: bool, label: str) -> str:
+    c, s = ("would copy", "would skip") if dry_run else ("copied", "skipped")
+    return f"ROMs: {rep.copied} {c}, {rep.skipped} {s}, {rep.unsupported} unsupported on {label}"
 
 
 def provision_platforms(codes: list[str], ex: Executor, cores: dict[str, str] | None = None) -> list[str]:

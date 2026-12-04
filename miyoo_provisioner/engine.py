@@ -11,7 +11,7 @@ from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn
 
 from . import backup as backup_mod, catalog, github, ports as ports_mod, roms
 from .adapters import OSAdapter
-from .fsops import Executor, human
+from .fsops import Executor, InsufficientSpaceError, human
 from .profile import Profile
 
 DEFAULT_BACKUP_DIR = Path("backups")
@@ -65,15 +65,18 @@ def install_ports(
             try:
                 asset = github.resolve_asset(p, ex.adapter.mode, client)
                 console.print(f"  asset: {asset.name} ({human(asset.size)}) from {asset.tag}")
-                with Progress(TextColumn("  downloading"), BarColumn(), DownloadColumn(), console=console, transient=True) as prog:
-                    t = prog.add_task("dl", total=asset.size or None)
-                    arc = github.download(asset, cache_dir, client, lambda d, tot: prog.update(t, completed=d, total=tot or None))
+                if console.is_terminal:
+                    with Progress(TextColumn("  downloading"), BarColumn(), DownloadColumn(), console=console, transient=True) as prog:
+                        t = prog.add_task("dl", total=asset.size or None)
+                        arc = github.download(asset, cache_dir, client, lambda d, tot: prog.update(t, completed=d, total=tot or None))
+                else:  # GUI log / pipes: Rich would print nothing, so emit periodic text lines
+                    arc = github.download(asset, cache_dir, client, github.TextProgress(console, p.name))
                 res = ports_mod.install_archive(arc, p, ex)
             except github.NoArchiveError:
                 manual.append(f"{p.name}: its release has no .zip/.tar.gz (e.g. .ipk or .7z). Install manually: {p.upstream}")
                 console.print("  [yellow]Needs manual install (see summary).[/]")
                 continue
-            except (github.ReleaseError, httpx.HTTPError, catalog.CatalogError, OSError) as e:
+            except (github.ReleaseError, httpx.HTTPError, catalog.CatalogError, InsufficientSpaceError, OSError) as e:
                 failures.append(f"{p.name}: {e}")
                 console.print(f"  [red]{e}[/]")
                 continue
@@ -84,7 +87,7 @@ def install_ports(
                     n = ports_mod.copy_game_data(gd.source, gd.dest or res.install_dirs[0], ex)
                     provided.add(p.name)
                     res.notes.append(f"{n} game-data files copied from {gd.source}")
-                except FileNotFoundError as e:
+                except (FileNotFoundError, InsufficientSpaceError) as e:
                     failures.append(f"{p.name}: {e}")
             for n in res.notes:
                 console.print(f"  [yellow]note:[/] {n}")
@@ -148,7 +151,7 @@ def run_profile(
     if sources:
         console.print("\n[bold]ROM migration[/]")
         r = roms.migrate(sources, ex, prof.collision, prof.checksum_algo, set(codes) or None)
-        rep.notes.append(f"ROMs: {r.copied} copied, {r.skipped} skipped, {r.unsupported} unsupported on {adapter.label}")
+        rep.notes.append(roms.summary_line(r, dry_run, adapter.label))
     check()
 
     if prof.ports:
