@@ -9,7 +9,7 @@ import httpx
 from rich.console import Console
 from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn
 
-from . import backup as backup_mod, catalog, github, ports as ports_mod, roms
+from . import backup as backup_mod, catalog, github, ports as ports_mod, roms, safety
 from .adapters import OSAdapter
 from .fsops import Executor, InsufficientSpaceError, human
 from .profile import Profile
@@ -111,6 +111,7 @@ def run_profile(
     restore_categories: list[str] | None = None,
     restore_force: bool = False,
     auto_backup: bool = True,
+    confirm_drive: str | None = None,
 ) -> RunReport:
     """Backup (optional) -> restore (optional) -> platforms -> ROM migration -> ports -> game data.
 
@@ -119,6 +120,10 @@ def run_profile(
     def check() -> None:
         if cancel and cancel():
             raise Cancelled()
+
+    # microSD-only safeguard: re-checked here so no frontend can forget it. Raises UnsafeTargetError.
+    if not dry_run and (restore_snapshot or prof.platforms or prof.rom_sources or prof.ports or extra_rom_sources):
+        safety.ensure_writable(root, confirm_drive)
 
     snapshot = None
     if do_backup:

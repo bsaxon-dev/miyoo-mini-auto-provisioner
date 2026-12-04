@@ -11,12 +11,12 @@ import threading
 import tkinter as tk
 from collections import Counter
 from pathlib import Path
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
 from rich.console import Console
 from rich.text import Text
 
-from . import __version__, backup as backup_mod, catalog, detect, roms
+from . import __version__, backup as backup_mod, catalog, detect, roms, safety
 from .adapters import BACKUP_CATEGORIES, PLATFORM_CODES, OSMode, get_adapter
 from .engine import Cancelled
 from .fsops import human
@@ -181,6 +181,8 @@ class CardPage(Page):
         ttk.Button(row, text="Browse...", command=lambda: browse_dir(self.var, "Select the SD card root")).pack(side="left", padx=(6, 0))
         self.status = ttk.Label(self, text="", wraplength=WRAP, justify="left")
         self.status.pack(anchor="w", pady=8)
+        self.safe = ttk.Label(self, text="", wraplength=WRAP, justify="left")
+        self.safe.pack(anchor="w", pady=(0, 8))
         self.override = tk.BooleanVar()
         self.chk = ttk.Checkbutton(self, text="I understand the mismatch - use this card anyway", variable=self.override)
         self.var.trace_add("write", lambda *_: self.check())
@@ -216,6 +218,7 @@ class CardPage(Page):
     def check(self) -> None:
         raw = self.var.get().strip()
         self.chk.pack_forget()
+        self.safe.configure(text="")
         if not raw:
             self.status.configure(text="", foreground="black")
             return
@@ -223,6 +226,7 @@ class CardPage(Page):
         if not p.is_dir():
             self.status.configure(text="That folder does not exist.", foreground="#b00020")
             return
+        self.show_safety(p)
         adapter = get_adapter(self.s.os_mode)
         warns = detect.validate(p, adapter)
         if self.conflict():
@@ -233,12 +237,35 @@ class CardPage(Page):
         else:
             self.status.configure(text=f"✓ This looks like an {adapter.label} card.", foreground="#1a7f37")
 
+    def show_safety(self, p: Path) -> None:
+        """Always-visible microSD safeguard readout for the chosen drive."""
+        c = safety.check_target(p)
+        lines = [f"Drive: {c.info.describe()}"]
+        lines += [f"Check: {w}" for w in c.warnings]
+        if c.hard or c.blocks:
+            lines += [f"NOT SAFE TO WRITE: {r}" for r in c.hard + c.blocks]
+        self.safe.configure(text="\n".join(lines), foreground="#b00020" if (c.hard or c.blocks) else "#444")
+
     def validate(self) -> str | None:
         p = Path(self.var.get().strip())
         if not self.var.get().strip() or not p.is_dir():
             return "Please choose the SD card folder."
         if self.conflict() and not self.override.get():
             return "The card looks like the other firmware. Go back and change the firmware, or tick the box to continue anyway."
+        c = safety.check_target(p)
+        self.s.confirm_drive = None
+        if c.hard:
+            return "This is your system/boot drive; the tool will never write to it. Choose your SD card."
+        if c.blocks:
+            typed = simpledialog.askstring(
+                "This does not look like a microSD card",
+                "\n".join(f"- {b}" for b in c.blocks) + f"\n\n{c.info.describe()}\n\nOnly continue if you are certain this is your Miyoo SD card.\n"
+                f"Type {c.phrase} to confirm:",
+                parent=self.app,
+            )
+            if (typed or "").strip().rstrip("\\/").lower() != c.phrase.strip().rstrip("\\/").lower():
+                return "The drive was not confirmed, so it can't be used. Choose your SD card."
+            self.s.confirm_drive = typed
         self.s.target = p
         return None
 

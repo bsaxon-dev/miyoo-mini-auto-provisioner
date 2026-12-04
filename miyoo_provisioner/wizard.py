@@ -56,6 +56,7 @@ class WizardState:
     do_roms: bool = False
     do_ports: bool = False
     auto_backup: bool = True  # safety backup of Saves/ before any write
+    confirm_drive: str | None = None  # typed override for the microSD-only safeguard
     # backup
     backup_categories: list[str] = field(default_factory=lambda: ["saves"])
     backup_format: str = "zip"
@@ -147,4 +148,5 @@ def execute_plan(
         restore_categories=state.restore_categories or None,
         restore_force=state.restore_force,
         auto_backup=state.auto_backup,
+        confirm_drive=state.confirm_drive,
     )

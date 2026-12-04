@@ -17,6 +17,24 @@ def _mk(root: Path, files: dict[str, bytes]) -> Path:
     return root
 
 
+REAL_INSPECT = None
+
+
+def fake_sd(path):
+    """Pretend every test folder is the root of a removable FAT32 microSD card."""
+    from miyoo_provisioner.safety import DriveInfo
+    return DriveInfo(Path(path), phrase="T:", bus="sd", removable=True, fs="FAT32", size=32 * 1024**3, label="TESTSD")
+
+
+@pytest.fixture(autouse=True)
+def _fake_sd_card(monkeypatch):
+    """Tests run against tmp folders; present them as a safe SD card (tests/test_safety.py exercises the real rules)."""
+    from miyoo_provisioner import safety
+    global REAL_INSPECT
+    REAL_INSPECT = REAL_INSPECT or safety.inspect_target
+    monkeypatch.setattr(safety, "inspect_target", fake_sd)
+
+
 @pytest.fixture(autouse=True)
 def _cwd_tmp(tmp_path, monkeypatch):
     """Default backup dir is ./backups; keep test runs from littering the repo."""

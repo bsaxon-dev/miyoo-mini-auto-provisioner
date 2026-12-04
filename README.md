@@ -61,6 +61,26 @@ See `provision-profile.example.yaml` for the full schema.
 * `.sh` files are always written with LF endings. `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*` are never copied.
 * Port archives are path-sanitised (no `..`, absolute paths) and verified by size / SHA-256 when GitHub publishes a digest.
 
+## microSD-only safeguard
+
+Before any write to the card the tool identifies the device behind the target and refuses anything that is not removable SD media.
+It does not rely on Windows' "removable" drive type (USB card readers are often reported as fixed disks); it queries the device's
+bus type and removable flag instead (Linux: `/sys` and `/proc/mounts`).
+
+| Situation | Result |
+|---|---|
+| SD / MMC bus, or removable USB media (card readers), FAT32/exFAT, root of the volume | allowed (USB shows a "make sure this is your reader" notice) |
+| System / boot drive | **always refused, cannot be overridden** |
+| Internal SATA/NVMe disk, USB hard disk, unidentifiable device, non-FAT filesystem, a sub-folder instead of the card root, > 2 TB | refused unless you type the drive name (CLI `--confirm-drive G:`, GUI prompt) |
+
+Reading is never blocked: `scan`, `backup` (without `--restore`) and `--dry-run` only report what a real run would refuse. The engine
+re-checks the target itself, so no front end can skip the guard. Every command prints a `Card:` line with the detected device
+(for example `G:  "Onion"  Generic STORAGE DEVICE  bus=usb  119.1 GB  FAT32`) so you can confirm it is the right drive.
+
+**This tool does not install firmware.** OnionOS or Stock OS must already be on the card (install Onion by extracting the official
+release onto a FAT32 card as described in the [Onion docs](https://onionui.github.io/docs/installation/fresh); the device finishes
+the install on first boot). Stock firmware is flashed by the device itself and is out of scope.
+
 ## Known limitations
 
 * **Catalog URL:** the spec's `.../main/ports.json` returns 404; the repo's default branch is `master`, which is tried first (`main` is the fallback).
@@ -68,6 +88,9 @@ See `provision-profile.example.yaml` for the full schema.
   that launch is OnionOS-style (`Roms/PORTS` + `.sh`). Stock port support is best-effort and untested on hardware.
 * **Platform "cores":** the profile's `core:` field is accepted but not applied (each use prints a "NOT applied" notice); platform
   provisioning creates `Roms/<CODE>` folders and reports missing `Emu/<CODE>` folders. It does not install emulators or switch cores.
+* **Safeguard limits:** a USB card reader cannot be told apart from a USB flash stick, so USB removable media is allowed with a notice and
+  the `Card:` line is the thing to check. macOS is not supported (the device cannot be identified, so writes always need the typed override).
+  The Windows device query is verified on real hardware; the Linux one is covered by unit tests with a fake `/sys` only.
 * **Layout check:** only a card that clearly looks like the *other* firmware blocks a run (override with `--yes`). A blank or unrecognised
   card just warns, so you can provision or restore onto a freshly formatted card.
 * **Preflight scope:** the space check runs per step, so earlier steps of a profile (platform folders, a restore) may already have written

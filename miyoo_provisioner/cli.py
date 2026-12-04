@@ -15,7 +15,7 @@ from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn
 from rich.prompt import Confirm, IntPrompt, Prompt
 from rich.table import Table
 
-from . import __version__, backup as backup_mod, catalog, detect, ports as ports_mod, roms
+from . import __version__, backup as backup_mod, catalog, detect, ports as ports_mod, roms, safety
 from .engine import DEFAULT_BACKUP_DIR, auto_backup_saves, install_ports, run_profile
 from .adapters import BACKUP_CATEGORIES, PLATFORM_CODES, OSAdapter, OSMode, get_adapter
 from .fsops import Executor, InsufficientSpaceError, human
@@ -34,6 +34,7 @@ class State:
     cache_dir: Path = catalog.DEFAULT_CACHE
     yes: bool = False
     auto_backup: bool = True
+    confirm_drive: Optional[str] = None
 
 
 def interactive() -> bool:
@@ -53,9 +54,10 @@ def main(
     cache_dir: Path = typer.Option(catalog.DEFAULT_CACHE, "--cache-dir", help="Local staging cache."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Assume yes for confirmations (non-interactive)."),
     no_auto_backup: bool = typer.Option(False, "--no-auto-backup", help="Skip the automatic Saves/ safety backup before writes."),
+    confirm_drive: Optional[str] = typer.Option(None, "--confirm-drive", help="Type the drive name (e.g. G:) to override the microSD-only safeguard for an unusual card reader."),
     version: bool = typer.Option(False, "--version", callback=_version_cb, is_eager=True, help="Show version and exit."),
 ) -> None:
-    ctx.obj = State(dry_run, cache_dir, yes, not no_auto_backup)
+    ctx.obj = State(dry_run, cache_dir, yes, not no_auto_backup, confirm_drive)
 
 
 # ---------------------------------------------------------------- context
@@ -106,7 +108,34 @@ def header(adapter: OSAdapter, target: Path, st: State, title: str) -> None:
         console.print(f"[yellow]Experimental: the {adapter.label} layout is not verified on real hardware. Use --dry-run first and keep a backup.[/]")
 
 
-def setup(st: State, os_opt, target_opt, profile: Optional[Profile], title: str, require_target: bool = True):
+def check_card(st: State, target: Path, writes: bool) -> None:
+    """microSD-only safeguard: identify the device and refuse unsafe write targets."""
+    chk = safety.check_target(target)
+    console.print(f"Card: {chk.info.describe()}")
+    for w in chk.warnings:
+        console.print(f"[yellow]Check:[/] {w}")
+    if not writes:
+        return
+    try:
+        safety.ensure_writable(target, st.confirm_drive)
+    except safety.UnsafeTargetError as e:
+        if st.dry_run:
+            console.print(f"[yellow]Dry run: a real run would be refused. {e}[/]")
+            return
+        console.print(f"[red]{e}[/]")
+        if e.overridable and interactive():
+            typed = Prompt.ask(f"To write to this drive anyway, type its name exactly ({e.check.phrase})", default="")
+            try:
+                safety.ensure_writable(target, typed)
+            except safety.UnsafeTargetError:
+                console.print("[red]Confirmation did not match; nothing was written.[/]")
+                raise typer.Exit(1)
+            st.confirm_drive = typed
+            return
+        raise typer.Exit(1)
+
+
+def setup(st: State, os_opt, target_opt, profile: Optional[Profile], title: str, require_target: bool = True, writes: bool = True):
     mode = resolve_os(os_opt, profile)
     adapter = get_adapter(mode)
     target = resolve_target(target_opt, profile, st)
@@ -114,6 +143,7 @@ def setup(st: State, os_opt, target_opt, profile: Optional[Profile], title: str,
     header(adapter, target, st, title)
     for w in warns:
         console.print(f"[yellow]Warning:[/] {w}")
+    check_card(st, target, writes)
     # Only a real conflict (card clearly belongs to the other firmware) blocks; a blank or
     # unrecognised card is normal when provisioning or restoring onto a fresh SD card.
     guess = detect.analyze(target).guess
@@ -320,7 +350,7 @@ def backup(
     """Create a timestamped snapshot (or restore one with --restore)."""
     st = _dry(ctx, dry)
     prof = load_prof(profile)
-    adapter, root = setup(st, os_mode, target, prof, "Restore" if restore_from else "Backup")
+    adapter, root = setup(st, os_mode, target, prof, "Restore" if restore_from else "Backup", writes=bool(restore_from))
     if restore_from:
         _do_restore(st, adapter, root, restore_from, categories, force)
         return
@@ -520,6 +550,7 @@ def apply(
         rep = run_profile(
             prof, adapter, root, dry_run=st.dry_run, cache_dir=st.cache_dir, console=console,
             do_backup=do_backup, offline=offline, extra_rom_sources=list(rom_source or []), auto_backup=st.auto_backup,
+            confirm_drive=st.confirm_drive,
         )
     except backup_mod.BackupError as e:
         console.print(f"[red]Backup failed, aborting before any change: {e}[/]")
