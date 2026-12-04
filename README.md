@@ -93,3 +93,7 @@ pip install -e ".[dev]"; pytest
 bash build_linux.sh      # dist/miyoo-provisioner
 ```
 Tagging `v*` runs `.github/workflows/release.yml` (tests, Windows + Linux x86_64/arm64 builds, GitHub release).
+
+## License
+
+MIT - see [LICENSE](LICENSE). Not affiliated with Miyoo or OnionOS; port catalog data comes from [Producdevity/MiyooMini-Ports](https://github.com/Producdevity/MiyooMini-Ports). Use at your own risk and keep backups.
